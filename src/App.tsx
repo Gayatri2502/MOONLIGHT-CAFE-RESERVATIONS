@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { ArrowDownRight, ArrowRight, CalendarDays, Clock3, MapPin, Menu, Search, X } from 'lucide-react'
+import { ArrowDownRight, ArrowRight, Menu, Search, X } from 'lucide-react'
 import type { FloorTable } from '@/components/ui/table-floor'
 import type { Dish } from '@/components/ui/dish-orbit-carousel'
 import type { ConveyorDish } from '@/components/ui/sushi-conveyor-menu'
+import { Booking, Staff } from './Booking'
 import './index.css'
 import './sections/cafe.css'
 
@@ -162,15 +163,6 @@ const conveyorDishes: ConveyorDish[] = [
 ]
 
 const conveyorLegend = { 1: '$3.20', 2: '$4.20', 3: '$5.40', 4: '$6.80', 5: '$8.50' }
-const reservationTimes = ['6:00 pm', '6:30 pm', '7:00 pm', '7:30 pm', '8:00 pm', '8:30 pm']
-const bookedTables = {
-  '6:00 pm': ['t4'],
-  '6:30 pm': ['t3', 't7'],
-  '7:00 pm': ['t7', 't8'],
-  '7:30 pm': ['t4', 't5'],
-  '8:00 pm': ['t1', 't3', 't6'],
-  '8:30 pm': ['t2', 't6'],
-}
 const tables: FloorTable[] = [
   { id: 't1', label: '1', x: 80, y: 92, seats: 2, shape: 'round', joinWith: 't2' },
   { id: 't2', label: '2', x: 180, y: 92, seats: 2, shape: 'round', joinWith: 't1' },
@@ -181,27 +173,6 @@ const tables: FloorTable[] = [
   { id: 't7', label: '7', x: 350, y: 244, seats: 2, shape: 'round', joinWith: 't6' },
   { id: 't8', label: '8', x: 500, y: 244, seats: 4, shape: 'square' },
 ]
-
-type TableSelection = {
-  tableIds: string[]
-  party: number
-  time: string
-}
-
-type TablePreview = TableSelection & { date: string }
-
-function localDateValue() {
-  const date = new Date()
-  date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
-  return date.toISOString().slice(0, 10)
-}
-
-function maxDateValue() {
-  const date = new Date()
-  date.setMonth(date.getMonth() + 6)
-  date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
-  return date.toISOString().slice(0, 10)
-}
 
 export default function App() {
   const path = window.location.pathname.replace(/\/$/, '') || '/'
@@ -223,17 +194,8 @@ export default function App() {
     { name: 'Visit', details: 'location contact opening hours', href: '/visit' },
   ]
   const results = query.trim() ? searchItems.filter(item => `${item.name} ${item.details}`.toLowerCase().includes(query.trim().toLowerCase())) : []
-  const [reservationDate, setReservationDate] = useState(localDateValue)
-  const [tablePreview, setTablePreview] = useState<TablePreview | null>(null)
   const [dishPreview, setDishPreview] = useState('')
   const [orderPreview, setOrderPreview] = useState('')
-
-  const handleTablePreview = async (selection: TableSelection) => {
-    if (!reservationDate || reservationDate < localDateValue() || reservationDate > maxDateValue()) {
-      throw new Error('Choose a date within the next six months before previewing your table.')
-    }
-    setTablePreview({ ...selection, date: reservationDate })
-  }
 
   const addDishToPreview = (dish: ConveyorDish) => {
     setOrderPreview(`${dish.name} added to your order preview. No order was submitted.`)
@@ -267,9 +229,7 @@ export default function App() {
             onOrder={addSignatureToPreview}
           />
         </Suspense>
-        <p className="moonlight-preview-note" role="status" aria-live="polite">
-          {dishPreview || 'Dish names, ratings, chef details, and likes are illustrative sample content.'}
-        </p>
+        {dishPreview && <p className="moonlight-preview-note" role="status">{dishPreview}</p>}
       </section>}
 
       {(isHome || path === "/about") && <section className="moonlight-story" id="about">
@@ -305,9 +265,9 @@ export default function App() {
             legend={conveyorLegend}
             eyebrow="MOONLIGHT · SAMPLE MENU"
             heading="A little something for the table."
-            caption="Select a plate as it comes around to view its ingredients and sample price."
-            autoplay
-            interval={5000}
+            caption="Tap a plate to see its ingredients and sample price."
+            showControls={false}
+            speed={0}
             onAdd={addDishToPreview}
             labels={{ add: 'Add to order preview', close: 'Close', previous: 'Previous plate', next: 'Next plate' }}
             action={
@@ -322,73 +282,15 @@ export default function App() {
         </p>
       </section>}
 
-      {(isHome || path === "/reservations") && <section className="moonlight-reserve" id="reserve">
-        <div className="moonlight-reserve-copy">
-          <p className="moonlight-kicker">PLAN YOUR VISIT</p>
-          <h2>Choose your<br /><span>place at the table.</span></h2>
-          <p>
-            Select a date, time, party size, and an available table. This interactive preview does
-            not check live availability or submit a booking.
-          </p>
-          <label className="moonlight-date-field" htmlFor="reservation-date">
-            <span><CalendarDays size={16} aria-hidden="true" /> Date</span>
-            <input
-              id="reservation-date"
-              type="date"
-              min={localDateValue()}
-              max={maxDateValue()}
-              value={reservationDate}
-              onChange={(event) => {
-                setReservationDate(event.currentTarget.value)
-                setTablePreview(null)
-              }}
-            />
-          </label>
-          <p className="moonlight-reserve-note">
-            <Clock3 size={16} aria-hidden="true" />
-            Sample evening times; availability is not live.
-          </p>
-          <p className="moonlight-reserve-note">
-            <MapPin size={16} aria-hidden="true" />
-            Restaurant location details are not part of this concept.
-          </p>
-          {tablePreview && (
-            <div className="moonlight-confirmation" role="status" aria-live="polite">
-              <span>TABLE PREVIEW</span>
-              <strong>
-                Table {tablePreview.tableIds.join(' + ')} · {tablePreview.party}{' '}
-                {tablePreview.party === 1 ? 'guest' : 'guests'} · {tablePreview.time}
-              </strong>
-              <span>{new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date(`${tablePreview.date}T12:00:00`))}</span>
-              <small>This is only a preview. No reservation was sent.</small>
-            </div>
-          )}
-        </div>
-        <div className="moonlight-floor">
-          <Suspense fallback={<div className="moonlight-floor-fallback" aria-busy="true">Loading the floor plan…</div>}>
-            <TableFloor
-              title="Choose a table"
-              tables={tables}
-              times={reservationTimes}
-              booked={bookedTables}
-              maxParty={8}
-              theme="light"
-              onChange={() => setTablePreview(null)}
-              onConfirm={handleTablePreview}
-            />
-          </Suspense>
-          <p className="moonlight-floor-note">
-            The floor plan and availability are illustrative sample data.
-          </p>
-        </div>
-      </section>}
-      {path === '/visit' && <section className="moonlight-visit"><p className="moonlight-kicker">PLAN YOUR VISIT</p><h1>Come as you are.<br /><span>Stay awhile.</span></h1><p>Moonlight is a Japanese dining concept. A restaurant address, opening hours and contact details have not been provided yet.</p><a className="moonlight-belt-cta" href="/reservations">Explore the table preview <ArrowRight size={15} /></a><a className="moonlight-visit-link" href="/menu">Explore the sample menu <ArrowRight size={15} /></a></section>}
-      {!['/', '/menu', '/about', '/reservations', '/visit'].includes(path) && <section className="moonlight-visit"><p className="moonlight-kicker">PAGE NOT FOUND</p><h1>Let’s get you <span>back.</span></h1><p>We couldn’t find that page.</p><a className="moonlight-belt-cta" href="/">Back home <ArrowRight size={15} /></a></section>}
+      {(isHome || path === '/reservations') && <Booking tables={tables} Floor={TableFloor} />}
+      {path === '/staff' && <Staff />}
+      {path === '/visit' && <section className="moonlight-visit"><p className="moonlight-kicker">PLAN YOUR VISIT</p><h1>Come as you are.<br /><span>Stay awhile.</span></h1><p>Moonlight is a Japanese dining concept. A restaurant address, opening hours and contact details have not been provided yet.</p><a className="moonlight-belt-cta" href="/reservations">Reserve a table <ArrowRight size={15} /></a><a className="moonlight-visit-link" href="/menu">Explore the sample menu <ArrowRight size={15} /></a></section>}
+      {!['/', '/menu', '/about', '/reservations', '/visit', '/staff'].includes(path) && <section className="moonlight-visit"><p className="moonlight-kicker">PAGE NOT FOUND</p><h1>Let’s get you <span>back.</span></h1><p>We couldn’t find that page.</p><a className="moonlight-belt-cta" href="/">Back home <ArrowRight size={15} /></a></section>}
       </main>
 
       <footer className="moonlight-footer" id="visit">
         <a className="moonlight-wordmark" href="/">MOONLIGHT</a>
-        <p>Japanese dining concept · Sample menu and table reservation preview</p>
+        <p>Japanese dining concept · Menu and table reservations</p>
         <a href="#top" aria-label="Back to top">Back to top <ArrowRight size={15} aria-hidden="true" /></a>
       </footer>
     </div>

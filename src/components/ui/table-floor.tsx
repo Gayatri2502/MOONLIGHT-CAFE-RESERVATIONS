@@ -54,12 +54,14 @@ export interface TableFloorProps {
   onThemeChange?: (mode: Mode) => void
   onChange?: (v: { tableIds: string[]; party: number; time: string } | null) => void
   onConfirm?: (v: { tableIds: string[]; party: number; time: string }) => Promise<void> | void
+  selectedTime?: string
+  partySize?: number
   className?: string
 }
 
 const dims = (t: FloorTable) => (t.shape === "long" ? { w: 132, h: 64 } : t.shape === "square" ? { w: 76, h: 76 } : { w: 64, h: 64 })
 
-export function TableFloor({ tables, times, booked, maxParty = 12, title = "Reserve a table", theme = "system", onThemeChange, onChange, onConfirm, className }: TableFloorProps) {
+export function TableFloor({ tables, times, booked, maxParty = 12, title = "Reserve a table", theme = "system", onThemeChange, onChange, onConfirm, selectedTime, partySize, className }: TableFloorProps) {
   const reduce = useReducedMotion()
   const { mode, toggle } = useMode(theme, onThemeChange)
   const [time, setTime] = React.useState(times[1] ?? times[0])
@@ -67,8 +69,21 @@ export function TableFloor({ tables, times, booked, maxParty = 12, title = "Rese
   const [selId, setSelId] = React.useState<string | null>(null)
   const [status, setStatus] = React.useState<"idle" | "busy" | "done">("idle")
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
+  const viewportRef = React.useRef<HTMLDivElement>(null)
+  const [roomScale, setRoomScale] = React.useState(1)
+  React.useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const resize = () => setRoomScale(Math.min(1, viewport.clientWidth / 600))
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [])
   const roomRef = React.useRef<HTMLDivElement>(null)
   const byId = React.useMemo(() => Object.fromEntries(tables.map((t) => [t.id, t])), [tables])
+  React.useEffect(() => { if (selectedTime && times.includes(selectedTime)) { setTime(selectedTime); setStatus("idle") } }, [selectedTime, times])
+  React.useEffect(() => { if (partySize) { setParty(partySize); setStatus("idle") } }, [partySize])
   const isBooked = (id: string) => (booked[time] ?? []).includes(id)
 
   /* seating options at a given time for a given party size: single tables, or free join-pairs, that hold enough seats */
@@ -95,12 +110,12 @@ export function TableFloor({ tables, times, booked, maxParty = 12, title = "Rese
   const partner = sel?.joinWith && byId[sel.joinWith] && !isBooked(sel.joinWith) ? byId[sel.joinWith] : null
   const merged = !!(sel && partner && party > sel.seats)
   const capacity = sel ? sel.seats + (merged ? partner!.seats : 0) : 0
-  const fits = !!sel && party <= capacity
+  const fits = !!sel && !isBooked(sel.id) && party <= capacity
   const ids = sel ? (merged ? [sel.id, partner!.id] : [sel.id]) : []
   const centre = sel ? (merged ? { x: (sel.x + partner!.x) / 2, y: (sel.y + partner!.y) / 2 } : { x: sel.x, y: sel.y }) : { x: 0, y: 0 }
   const radius = sel ? (merged ? Math.hypot(sel.x - partner!.x, sel.y - partner!.y) / 2 + 40 : Math.max(dims(sel).w, dims(sel).h) / 2 + 6) : 0
 
-  React.useEffect(() => { onChange?.(sel && fits ? { tableIds: ids, party, time } : null) }, [selId, party, time, merged]) // eslint-disable-line
+  React.useEffect(() => { onChange?.(sel && fits ? { tableIds: ids, party, time } : null) }, [selId, party, time, merged, fits]) // eslint-disable-line
   React.useEffect(() => { if (selId && isBooked(selId)) setSelId(null) }, [time]) // eslint-disable-line
 
   const spring = reduce ? { duration: 0 } : { type: "spring" as const, stiffness: 420, damping: 24 }
@@ -133,7 +148,7 @@ export function TableFloor({ tables, times, booked, maxParty = 12, title = "Rese
       await new Promise((r) => setTimeout(r, 700))
       setStatus("done")
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "The table preview could not be created.")
+      setErrorMessage(error instanceof Error ? error.message : "The table choice could not be saved.")
       setStatus("idle")
     }
   }
@@ -146,7 +161,7 @@ export function TableFloor({ tables, times, booked, maxParty = 12, title = "Rese
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-          <p className="text-sm text-muted-foreground">Tap a table, then drag the round handle to seat your party.</p>
+          <p className="text-sm text-muted-foreground">Choose a time, then tap a table to seat your party.</p>
         </div>
         <ThemeToggle mode={mode} onClick={toggle} />
       </div>
@@ -173,8 +188,12 @@ export function TableFloor({ tables, times, booked, maxParty = 12, title = "Rese
       </div>
       <p className="mt-1.5 text-xs text-muted-foreground">Badge shows seating options for a party of {party}{hasVariance ? <> &middot; <Sparkles className="inline h-3 w-3 align-[-1px]" aria-hidden /> marks the best availability</> : null}.</p>
 
-      <div className="mt-4 overflow-x-auto">
-        <div ref={roomRef} className="relative mx-auto select-none overflow-hidden rounded-2xl border border-border bg-card" style={{ width: 600, height: 340, backgroundImage: "radial-gradient(var(--border) 1.2px, transparent 1.4px)", backgroundSize: "22px 22px", touchAction: "none" }} onPointerMove={drag}>
+      <div className="floor-legend" aria-label="Table status key">
+        <span data-key="available">Available</span><span data-key="selected">Selected</span>
+        <span data-key="reserved">Reserved</span><span data-key="unavailable">Too small</span>
+      </div>
+      <div className="floor-viewport" ref={viewportRef} style={{ height: 340 * roomScale }}>
+        <div ref={roomRef} className="relative mx-auto select-none overflow-hidden rounded-2xl border border-border bg-card" style={{ width: 600, height: 340, transform: `scale(${roomScale})`, transformOrigin: "top left", backgroundImage: "radial-gradient(var(--border) 1.2px, transparent 1.4px)", backgroundSize: "22px 22px", touchAction: "none" }} onPointerMove={drag}>
           <div aria-hidden className="absolute left-0 top-0 h-[6px] w-full bg-muted" />
           <div aria-hidden className="absolute bottom-0 right-8 h-[6px] w-20 bg-accent" />
           <span aria-hidden className="absolute bottom-2 right-8 w-20 text-center text-[10px] font-semibold tracking-widest text-muted-foreground">DOOR</span>
@@ -201,14 +220,19 @@ export function TableFloor({ tables, times, booked, maxParty = 12, title = "Rese
             })}
           </AnimatePresence>
 
+          {tables.flatMap(t => Array.from({ length: t.seats }, (_, i) => {
+            const angle = i * 2 * Math.PI / t.seats - Math.PI / 2
+            const size = dims(t)
+            return <span key={t.id + i} className="floor-chair" aria-hidden style={{ left: t.x + Math.cos(angle) * (size.w / 2 + 8), top: t.y + Math.sin(angle) * (size.h / 2 + 8), transform: `translate(-50%, -50%) rotate(${angle + Math.PI / 2}rad)` }} />
+          }))}
           {tables.map((t) => {
             const d = dims(t), taken = isBooked(t.id), chosen = ids.includes(t.id)
             const tooSmall = !chosen && !taken && t.seats < party && !(t.joinWith && !isBooked(t.joinWith) && t.seats + byId[t.joinWith].seats >= party)
             return (
-              <motion.button key={t.id} type="button" data-table={t.id} aria-pressed={chosen} aria-disabled={taken}
+              <motion.button key={t.id} type="button" data-table={t.id} data-state={taken ? "reserved" : chosen ? "selected" : tooSmall ? "unavailable" : "available"} aria-pressed={chosen} aria-disabled={taken || tooSmall}
                 aria-label={`Table ${t.label}, seats ${t.seats}${taken ? `, booked at ${time}` : tooSmall ? ", too small for your party" : ""}`}
                 title={taken ? `Booked at ${time}` : `Table ${t.label}, up to ${t.seats}`}
-                onClick={() => { if (!taken) { setSelId(t.id); setStatus("idle") } }}
+                onClick={() => { if (!taken && !tooSmall) { setSelId(t.id); setStatus("idle") } }}
                 animate={{ opacity: tooSmall ? 0.42 : 1, scale: chosen ? 1.06 : 1 }} whileHover={taken || reduce ? undefined : { scale: 1.05 }} whileTap={taken || reduce ? undefined : { scale: 0.96 }} transition={spring}
                 className={cn("absolute grid place-items-center border-2 text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card",
                   t.shape === "round" || !t.shape ? "rounded-full" : "rounded-2xl",
@@ -238,7 +262,7 @@ export function TableFloor({ tables, times, booked, maxParty = 12, title = "Rese
       <div className="mt-3 min-h-[24px] text-sm" role="status" aria-live="polite">
         <AnimatePresence mode="wait" initial={false}>
           <motion.p key={!sel ? "n" : merged ? "m" + party : fits ? "f" + party : "x" + party} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="text-muted-foreground">
-            {!sel ? "Free tables are outlined. Hatched tables are booked at this time."
+            {!sel ? (bestCount === 0 ? "No tables for this party on this date. Try another date or guest count." : "Select an available table to review your booking.")
               : merged ? <span className="inline-flex items-center gap-2 text-foreground"><Link2 className="h-4 w-4 text-primary" />Tables {sel.label} and {partner!.label} pushed together, seats {capacity}.</span>
                 : fits ? <span className="text-foreground">Table {sel.label} fits {party}. Room for {capacity - party} more.</span>
                   : <span className="font-medium text-foreground">Table {sel.label} seats up to {capacity}. Pick a larger table or lower the party.</span>}
@@ -251,7 +275,7 @@ export function TableFloor({ tables, times, booked, maxParty = 12, title = "Rese
         <button type="button" disabled={!sel || !fits || status === "busy"} onClick={confirm}
           className={cn("inline-flex h-11 min-w-[150px] items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold outline-none transition-all focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background", status === "done" ? "bg-accent text-accent-foreground" : "bg-primary text-primary-foreground hover:brightness-110 active:scale-95 disabled:opacity-40")}>
           {status === "busy" ? <Loader2 className="h-4 w-4 animate-spin" /> : status === "done" ? <Check className="h-4 w-4" /> : null}
-          {status === "done" ? "Preview ready" : status === "busy" ? "Preparing" : "Preview table"}
+          {status === "done" ? "Review below" : status === "busy" ? "Preparing" : "Review booking"}
         </button>
       </div>
       {errorMessage && <p role="alert" className="mt-3 text-sm text-destructive">{errorMessage}</p>}

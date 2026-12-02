@@ -61,3 +61,13 @@ flowchart LR
 ```
 
 Order and reservation previews are illustrative and do not send data to a restaurant.
+
+## Integrated reservation service
+
+Apply `db/schema.sql` to PostgreSQL or the Supabase SQL editor. The backend uses a server-only PostgreSQL connection that can access the tables through RLS. Configure `DATABASE_URL` and distinct, high-entropy `OWNER_TOKEN` and `STAFF_TOKEN` values. Use individual identities before giving multiple employees production access. This implementation serves one restaurant per database.
+
+For local development, run `node --env-file-if-exists=.env.local server.mjs` and `npm run dev` in separate terminals. Vite forwards API requests to port 4318. Use `/reservations` and `/staff`. Set server-side environment variables on Vercel to deploy the same API. Keep environment files and database credentials out of Git.
+
+Set `OPENAI_API_KEY` for voice. The app uses a browser WebRTC peer, a server-created Realtime session, and a user-confirmed database write. The owner can add approved restaurant facts from the staff page. The floor layout and offered booking slots are currently defined in source. Confirm these settings with the venue before opening bookings. Availability and staff updates refresh every three seconds. Voice captions are confined to the browser session.
+
+For confirmations, configure Resend and/or an approved WhatsApp Cloud API template with one body parameter. Run `node --env-file-if-exists=.env.local notifications.mjs` on a scheduler such as once per minute. The outbox retries failed sends up to five times. Monitor failed jobs, configure a retention schedule, and review provider delivery status before launch.

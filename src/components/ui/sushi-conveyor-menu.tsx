@@ -45,6 +45,7 @@ export interface SushiConveyorMenuProps extends React.ComponentProps<"section"> 
   onPausedChange?: (paused: boolean) => void;
   /** Brings one plate after another to the front and lifts it, until the visitor interacts. */
   autoplay?: boolean;
+  showControls?: boolean;
   /** Milliseconds between autoplay plates. */
   interval?: number;
   /** Index of the lifted plate (controlled). */
@@ -234,6 +235,7 @@ export function SushiConveyorMenu({
   paused: pausedProp,
   onPausedChange,
   autoplay = false,
+  showControls = true,
   interval = 3000,
   active: activeProp,
   onActiveChange,
@@ -285,7 +287,7 @@ export function SushiConveyorMenu({
     const span = halfSpan(makeGeo(1000, count, 100, kb)) / 100;
     const cap = wide ? 150 : clamp(size.section * 0.143, 96, 150);
     const fit = (size.stage - 8) / (2 * span);
-    return makeGeo(size.stage, count, Math.round(clamp(fit, Math.min(96, cap), cap)), kb);
+    return makeGeo(size.stage, count, Math.max(1, Math.floor(Math.min(fit, cap))), kb);
   }, [size.stage, size.section, count, kb, wide]);
 
   const live = React.useRef({
@@ -759,7 +761,7 @@ export function SushiConveyorMenu({
     </div>
   );
 
-  const controls = count > 1 && (
+  const controls = showControls && count > 1 && (
     <div className="relative z-10 mt-1 flex items-center justify-center gap-1.5">
       <button type="button" data-control="previous" aria-label={labels.previous} onClick={() => go((live.current.active ?? sim.current.center) - 1, false)} className={control}>
         <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>
