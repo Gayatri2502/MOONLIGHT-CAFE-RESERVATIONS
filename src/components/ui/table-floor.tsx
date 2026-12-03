@@ -54,6 +54,9 @@ export interface TableFloorProps {
   onThemeChange?: (mode: Mode) => void
   onChange?: (v: { tableIds: string[]; party: number; time: string } | null) => void
   onConfirm?: (v: { tableIds: string[]; party: number; time: string }) => Promise<void> | void
+  aiSelection?: {tableIds:string[]; party:number; time:string} | null
+  onManualChange?: () => void
+  aiTime?: boolean
   selectedTime?: string
   partySize?: number
   className?: string
@@ -61,7 +64,7 @@ export interface TableFloorProps {
 
 const dims = (t: FloorTable) => (t.shape === "long" ? { w: 132, h: 64 } : t.shape === "square" ? { w: 76, h: 76 } : { w: 64, h: 64 })
 
-export function TableFloor({ tables, times, booked, maxParty = 12, title = "Reserve a table", theme = "system", onThemeChange, onChange, onConfirm, selectedTime, partySize, className }: TableFloorProps) {
+export function TableFloor({ tables, times, booked, maxParty = 12, title = "Reserve a table", theme = "system", onThemeChange, onChange, onConfirm, aiSelection, onManualChange, aiTime, selectedTime, partySize, className }: TableFloorProps) {
   const reduce = useReducedMotion()
   const { mode, toggle } = useMode(theme, onThemeChange)
   const [time, setTime] = React.useState(times[1] ?? times[0])
@@ -69,6 +72,13 @@ export function TableFloor({ tables, times, booked, maxParty = 12, title = "Rese
   const [selId, setSelId] = React.useState<string | null>(null)
   const [status, setStatus] = React.useState<"idle" | "busy" | "done">("idle")
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    if (!aiSelection) return
+    setTime(aiSelection.time)
+    setParty(aiSelection.party)
+    setSelId(aiSelection.tableIds[0])
+    setStatus("done")
+  }, [aiSelection])
   const viewportRef = React.useRef<HTMLDivElement>(null)
   const [roomScale, setRoomScale] = React.useState(1)
   React.useLayoutEffect(() => {
@@ -131,9 +141,11 @@ export function TableFloor({ tables, times, booked, maxParty = 12, title = "Rese
     const dx = (e.clientX - b.left) / scale - centre.x, dy = (e.clientY - b.top) / scale - centre.y
     let a = (Math.atan2(dy, dx) * 180) / Math.PI + 90; if (a < 0) a += 360
     const v = Math.round((a / 360) * maxParty)
+    onManualChange?.()
     setParty(v === 0 ? maxParty : v); setStatus("idle")
   }
   const keys = (e: React.KeyboardEvent) => {
+    if (["ArrowRight","ArrowUp","ArrowLeft","ArrowDown","Home","End"].includes(e.key)) onManualChange?.()
     if (e.key === "ArrowRight" || e.key === "ArrowUp") { e.preventDefault(); setParty((p) => Math.min(maxParty, p + 1)) }
     if (e.key === "ArrowLeft" || e.key === "ArrowDown") { e.preventDefault(); setParty((p) => Math.max(1, p - 1)) }
     if (e.key === "Home") setParty(1); if (e.key === "End") setParty(maxParty)
@@ -166,17 +178,17 @@ export function TableFloor({ tables, times, booked, maxParty = 12, title = "Rese
         <ThemeToggle mode={mode} onClick={toggle} />
       </div>
 
-      <div role="radiogroup" aria-label="Time" className="mt-4 flex flex-wrap gap-2">
+      <div role="radiogroup" aria-label="Time" className="booking-times mt-4 flex flex-wrap gap-2">
         {times.map((tm) => {
           const count = timeOptionCounts[tm] ?? 0
           const best = count > 0 && count === bestCount && hasVariance
           return (
-            <button key={tm} type="button" role="radio" aria-checked={tm === time} onClick={() => { setTime(tm); setStatus("idle") }}
+            <button key={tm} type="button" role="radio" aria-checked={tm === time} onClick={() => { onManualChange?.(); setTime(tm); setStatus("idle") }}
               aria-label={`${tm}, ${count} seating option${count === 1 ? "" : "s"} for ${party} guest${party === 1 ? "" : "s"}${best ? ", best availability" : ""}`}
               className={cn("relative h-11 min-w-[78px] rounded-full border px-4 text-sm font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring", tm === time ? "border-transparent text-primary-foreground" : "border-border bg-card text-foreground hover:bg-muted")}>
               {tm === time && <motion.span layoutId="pk-time-pill" className="absolute inset-0 rounded-full bg-primary" transition={spring} />}
               <span className="relative inline-flex items-center gap-1">
-                {tm}
+                {tm}{aiTime && tm === time && <span className="ai-time-mark">↖ AI</span>}
                 {best && <Sparkles aria-hidden className="h-3 w-3" />}
               </span>
               <span aria-hidden className={cn("absolute -right-1.5 -top-1.5 grid h-5 min-w-[20px] place-items-center rounded-full border px-1 text-[10px] font-bold", tm === time ? "border-primary-foreground/40 bg-primary-foreground text-primary" : "border-border bg-muted text-muted-foreground", count === 0 && "opacity-50")}>
@@ -232,13 +244,15 @@ export function TableFloor({ tables, times, booked, maxParty = 12, title = "Rese
               <motion.button key={t.id} type="button" data-table={t.id} data-state={taken ? "reserved" : chosen ? "selected" : tooSmall ? "unavailable" : "available"} aria-pressed={chosen} aria-disabled={taken || tooSmall}
                 aria-label={`Table ${t.label}, seats ${t.seats}${taken ? `, booked at ${time}` : tooSmall ? ", too small for your party" : ""}`}
                 title={taken ? `Booked at ${time}` : `Table ${t.label}, up to ${t.seats}`}
-                onClick={() => { if (!taken && !tooSmall) { setSelId(t.id); setStatus("idle") } }}
+                onClick={() => { if (!taken && !tooSmall) { onManualChange?.(); setSelId(t.id); setStatus("idle") } }}
                 animate={{ opacity: tooSmall ? 0.42 : 1, scale: chosen ? 1.06 : 1 }} whileHover={taken || reduce ? undefined : { scale: 1.05 }} whileTap={taken || reduce ? undefined : { scale: 0.96 }} transition={spring}
                 className={cn("absolute grid place-items-center border-2 text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card",
                   t.shape === "round" || !t.shape ? "rounded-full" : "rounded-2xl",
                   taken ? "cursor-not-allowed border-transparent bg-muted text-muted-foreground [background-image:repeating-linear-gradient(135deg,transparent_0_5px,var(--border)_5px_6px)]"
                     : chosen ? "border-primary bg-primary text-primary-foreground shadow-[0_10px_26px_-8px_var(--primary)]" : "border-primary/50 bg-background text-foreground hover:border-primary")}
                 style={{ left: t.x - d.w / 2, top: t.y - d.h / 2, width: d.w, height: d.h }}>
+                {chosen && aiSelection && <span className="floor-ai-pointer" aria-hidden="true">↖ AI</span>}
+                <span className="floor-capacity" aria-hidden="true">Seats {t.seats}</span>
                 <span className="flex flex-col items-center leading-none"><span>{t.label}</span><span className="mt-1 inline-flex items-center gap-0.5 text-[10px] font-medium opacity-80"><Armchair className="h-3 w-3" />{t.seats}</span></span>
               </motion.button>
             )

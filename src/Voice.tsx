@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Mic, AudioLines } from 'lucide-react'
 import { bookingApi } from './booking-api'
 export type Draft = {date:string; time:string; party:number; name:string; phone:string; email:string; preference:string; notes:string}
-export function Voice({ onDraft, onLookup }: {onDraft:(data:Partial<Draft>)=>void; onLookup:(date:string)=>void}) {
+export function Voice({ onDraft, onLookup, onCollect, onReview }: {onDraft:(data:Partial<Draft>)=>void; onLookup:(date:string)=>void; onCollect:()=>void; onReview:(args:{date:string;time:string;party:number;table_id:string},isCurrent:()=>boolean)=>Promise<object>}) {
   const [state,setState] = useState('Ready to talk')
   const [active,setActive] = useState(false)
   const [muted,setMuted] = useState(false)
@@ -13,8 +13,8 @@ export function Voice({ onDraft, onLookup }: {onDraft:(data:Partial<Draft>)=>voi
   const stream = useRef<MediaStream | null>(null)
   const audio = useRef<HTMLAudioElement>(null)
   const generation = useRef(0)
-  const callbacks = useRef({onDraft,onLookup})
-  useEffect(()=>{ callbacks.current = {onDraft,onLookup} },[onDraft,onLookup])
+  const callbacks = useRef({onDraft,onLookup,onCollect,onReview})
+  useEffect(()=>{ callbacks.current = {onDraft,onLookup,onCollect,onReview} },[onDraft,onLookup,onCollect,onReview])
   function release() {
     generation.current++
     stream.current?.getTracks().forEach(track=>track.stop())
@@ -43,12 +43,14 @@ export function Voice({ onDraft, onLookup }: {onDraft:(data:Partial<Draft>)=>voi
       const calls = new Set<string>()
       channel.onopen = () => {
         setState('Listening')
-        send({type:'response.create',response:{instructions:'Greet the guest and ask how you can help.'}})
+        send({type:'response.create',response:{instructions:'Greet the guest immediately in a bright, friendly tone. Say “Hi! Welcome to Moonlight. I’m your AI host. When would you like to join us?” Then listen.'}})
       }
       channel.onclose = () => { if (attempt === generation.current) stop('Voice disconnected. You can continue below.') }
       channel.onmessage = async event => {
         if (attempt !== generation.current) return
         const e = JSON.parse(event.data)
+        if (e.type === 'output_audio_buffer.started') setState('Speaking')
+        if (e.type === 'output_audio_buffer.stopped' || e.type === 'output_audio_buffer.cleared') setState('Listening')
         if (e.type === 'conversation.item.input_audio_transcription.completed') setHeard(e.transcript)
         if (e.type === 'response.output_audio_transcript.done') setSaid(e.transcript)
         if (e.type === 'error') setState('Voice encountered a problem. The booking form is available.')
@@ -60,7 +62,12 @@ export function Voice({ onDraft, onLookup }: {onDraft:(data:Partial<Draft>)=>voi
           let result: object
           try {
             const args = JSON.parse(call.arguments)
-            if (call.name === 'update_booking') {
+            if (call.name === 'collect_guest_details') {
+              callbacks.current.onCollect()
+              result = {opened:true}
+            } else if (call.name === 'review_table') {
+              result = await callbacks.current.onReview(args,()=>attempt === generation.current)
+            } else if (call.name === 'update_booking') {
               callbacks.current.onDraft(args)
               result = {updated:true}
             } else if (call.name === 'check_availability') {
@@ -85,7 +92,7 @@ export function Voice({ onDraft, onLookup }: {onDraft:(data:Partial<Draft>)=>voi
     } catch (error) { if (attempt === generation.current) stop(error instanceof Error ? error.message + ' You can continue below.' : 'Voice is unavailable. Use the form below.') }
   }
   return <div className="booking-voice">
-    <AudioLines aria-hidden className={active && !muted ? 'listening' : ''}/>
+    <div className="voice-orb" data-live={active && !muted}><AudioLines aria-hidden /></div>
     <div><strong>Moonlight’s AI receptionist</strong><p role="status">{state}</p></div>
     <audio ref={audio} autoPlay />
     <div className="booking-actions">{active ? <>
@@ -97,6 +104,7 @@ export function Voice({ onDraft, onLookup }: {onDraft:(data:Partial<Draft>)=>voi
       <li>“Actually, make that three guests. Is 7:30 available?”</li>
       <li>“We’d prefer a window table, and it’s a birthday.”</li>
     </ul><p>Speak normally, then choose a table and confirm on screen.</p></details>
+    <details><summary>Languages to try</summary><p>English, Hindi, Spanish, French, German, Portuguese, Italian, Arabic, Mandarin, Japanese and Korean. Say which language you prefer. Availability and accuracy can vary.</p></details>
     {(heard || said) && <div className="booking-transcript" aria-live="polite">{heard && <p><strong>You</strong> {heard}</p>}{said && <p><strong>Moonlight</strong> {said}</p>}</div>}
     {handoff && <div><p>{handoff}</p><button type="button" onClick={async()=>{try {await bookingApi('handoff',{details:handoff});setHandoff('');setState('Request sent for staff review.')} catch(e){setState((e as Error).message)}}}>Send to staff</button></div>}
   </div>
