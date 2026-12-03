@@ -23,7 +23,6 @@ export function Booking({tables,Floor}:{tables:FloorTable[];Floor:ComponentType<
   const [aiFields,setAiFields] = useState<(keyof Draft)[]>([])
   const pulse = useRef<number | undefined>(undefined)
   useEffect(()=>()=>window.clearTimeout(pulse.current),[])
-  function collect() { setSheet(true) }
   useEffect(()=>{
     if (!sheet) return
     const close = (e:KeyboardEvent) => { if (e.key==='Escape') setSheet(false) }
@@ -68,7 +67,6 @@ export function Booking({tables,Floor}:{tables:FloorTable[];Floor:ComponentType<
     if (('date' in next && next.date !== draft.date) || ('time' in next && next.time !== draft.time) || ('party' in next && next.party !== draft.party)) clearReview()
     if (fromVoice && Object.keys(next).length) {
       const keys = Object.keys(next) as (keyof Draft)[]
-      if (keys.some(key=>['name','phone','email','notes','preference'].includes(key))) collect()
       setAiFields(keys)
       window.clearTimeout(pulse.current)
       pulse.current=window.setTimeout(()=>setAiFields([]),4500)
@@ -118,9 +116,8 @@ export function Booking({tables,Floor}:{tables:FloorTable[];Floor:ComponentType<
   return <section className="moonlight-reserve" id="reserve">
     <div className="moonlight-reserve-copy">
       <p className="moonlight-kicker">RESERVATIONS</p>
-      <h2>Your table<br/><span>awaits.</span></h2>
       <p>Tell our AI receptionist what you have in mind, or choose your table and book below.</p>
-      <Voice onDraft={values=>patch(values,true)} onLookup={date=>patch({date},true)} onCollect={collect} onReview={reviewWithAI}/>
+      <Voice onDraft={values=>patch(values,true)} onLookup={date=>patch({date},true)} onReview={reviewWithAI}/>
       <div className="booking-fields">
         <label>Date{pointer("date")}<input aria-label="Date" type="date" min={today()} value={date} onChange={e=>{setDraft(d=>({...d,date:e.target.value}));clearReview()}}/></label>
         <label>Guests{pointer("party")}<select value={draft.party} onChange={e=>patch({party:Number(e.target.value)})}>{[1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>
@@ -128,10 +125,11 @@ export function Booking({tables,Floor}:{tables:FloorTable[];Floor:ComponentType<
       {receipt && <div className="moonlight-confirmation" role="status"><strong>Reservation confirmed</strong><span>{receipt.date} · {receipt.time} · {receipt.party} guests · Table {receipt.tableIds.map(id=>id.slice(1)).join(' + ')}</span><small>Booking ID {receipt.id}</small><button type="button" onClick={()=>setReceipt(null)}>Make another reservation</button></div>}
     </div>
     <div className="moonlight-floor">
-      {current ? <Suspense fallback={<p>Loading floor plan…</p>}><Floor key={date} tables={tables} times={times} booked={current.booked} theme="dark" className="reservation-floor-card" maxParty={6}
-        aiTime={aiFields.includes("time")} selectedTime={draft.time} partySize={draft.party} aiSelection={aiSelection} onManualChange={clearReview} onConfirm={value=>{setError('');setSelection(value); if (window.matchMedia('(max-width: 620px)').matches) setSheet(true)}}/></Suspense> : <p role="status">{loadError || 'Checking table availability…'}</p>}
+      {!current && <p role="status">{loadError ? "Live availability is temporarily unavailable. You can still view the floor plan." : "Checking table availability…"}</p>}
+      <Suspense fallback={<p>Loading floor plan…</p>}><Floor key={date} tables={tables} times={times} booked={current?.booked ?? {}} readOnly={!current} theme="dark" className="reservation-floor-card" maxParty={6}
+        aiTime={aiFields.includes("time")} selectedTime={draft.time} partySize={draft.party} aiSelection={aiSelection} onManualChange={clearReview} onConfirm={value=>{setError('');setSelection(value); setSheet(true)}}/></Suspense>
       {current && <p className="moonlight-floor-note">Restaurant time · {current.timezone}. Each sitting lasts 90 minutes.</p>}
-      <form className={`booking-fields guest-details${sheet ? ' guest-details-open' : ''}`} aria-label="Guest details" onSubmit={e=>{e.preventDefault();void confirm()}}>
+      {sheet && selection && <form className={`booking-fields guest-details${sheet ? ' guest-details-open' : ''}`} aria-label="Guest details" onSubmit={e=>{e.preventDefault();void confirm()}}>
         <h3>Guest details <button type="button" className="guest-details-close" aria-label="Close guest details" onClick={()=>setSheet(false)}><X size={18}/></button></h3>
         <p className="booking-wide guest-ai-status" role="status">{aiSelection ? 'Moonlight AI selected your table. Review the details and confirm.' : aiFields.length ? 'Moonlight AI updated your draft' : 'Review or edit your booking details'}</p>
         {([['name','Name','text'],['phone','Phone','tel'],['email','Email (optional)','email'],['preference','Seating preference (optional)','text']] as const).map(([id,label,type])=>
@@ -141,7 +139,7 @@ export function Booking({tables,Floor}:{tables:FloorTable[];Floor:ComponentType<
         {selection && <p className="booking-wide" role="status">{date} · {selection.time} · {selection.party} guests · Table {selection.tableIds.map(id=>id.slice(1)).join(' + ')}</p>}
         {(error || conflict) && <p role="alert" className="booking-wide">{conflict ? 'That table is no longer available. Choose another table or time.' : error}</p>}
         <button className="booking-wide" disabled={!current||!selection||saving||!!conflict}>{saving?'Saving…':'Confirm reservation'}</button>
-      </form>
+      </form>}
     </div>
   </section>
 }

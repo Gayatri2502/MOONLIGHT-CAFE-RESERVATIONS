@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Mic, AudioLines } from 'lucide-react'
 import { bookingApi } from './booking-api'
 export type Draft = {date:string; time:string; party:number; name:string; phone:string; email:string; preference:string; notes:string}
-export function Voice({ onDraft, onLookup, onCollect, onReview }: {onDraft:(data:Partial<Draft>)=>void; onLookup:(date:string)=>void; onCollect:()=>void; onReview:(args:{date:string;time:string;party:number;table_id:string},isCurrent:()=>boolean)=>Promise<object>}) {
+export function Voice({ onDraft, onLookup, onReview }: {onDraft:(data:Partial<Draft>)=>void; onLookup:(date:string)=>void; onReview:(args:{date:string;time:string;party:number;table_id:string},isCurrent:()=>boolean)=>Promise<object>}) {
   const [state,setState] = useState('Ready to talk')
   const [active,setActive] = useState(false)
   const [muted,setMuted] = useState(false)
@@ -13,8 +13,8 @@ export function Voice({ onDraft, onLookup, onCollect, onReview }: {onDraft:(data
   const stream = useRef<MediaStream | null>(null)
   const audio = useRef<HTMLAudioElement>(null)
   const generation = useRef(0)
-  const callbacks = useRef({onDraft,onLookup,onCollect,onReview})
-  useEffect(()=>{ callbacks.current = {onDraft,onLookup,onCollect,onReview} },[onDraft,onLookup,onCollect,onReview])
+  const callbacks = useRef({onDraft,onLookup,onReview})
+  useEffect(()=>{ callbacks.current = {onDraft,onLookup,onReview} },[onDraft,onLookup,onReview])
   function release() {
     generation.current++
     stream.current?.getTracks().forEach(track=>track.stop())
@@ -62,10 +62,7 @@ export function Voice({ onDraft, onLookup, onCollect, onReview }: {onDraft:(data
           let result: object
           try {
             const args = JSON.parse(call.arguments)
-            if (call.name === 'collect_guest_details') {
-              callbacks.current.onCollect()
-              result = {opened:true}
-            } else if (call.name === 'review_table') {
+            if (call.name === 'review_table') {
               result = await callbacks.current.onReview(args,()=>attempt === generation.current)
             } else if (call.name === 'update_booking') {
               callbacks.current.onDraft(args)

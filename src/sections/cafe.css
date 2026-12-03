@@ -682,3 +682,4 @@
   .guest-details-open h3 { display: flex; align-items: center; justify-content: space-between; }
   .moonlight-reserve .guest-details-open .guest-details-close { display: inline-flex; padding: .45rem; }
 }
+.floor-legend[hidden] { display: none; }
