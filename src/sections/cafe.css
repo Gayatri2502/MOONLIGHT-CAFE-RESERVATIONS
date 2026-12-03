@@ -683,3 +683,8 @@
   .moonlight-reserve .guest-details-open .guest-details-close { display: inline-flex; padding: .45rem; }
 }
 .floor-legend[hidden] { display: none; }
+
+.reservation-floor-card [data-table][data-state="selected"] {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 24%, transparent),
+              0 0 26px color-mix(in srgb, var(--primary) 58%, transparent);
+}
